@@ -224,7 +224,7 @@ function addItem(it){
 
 /* ---------- dati ---------- */
 Promise.all([fetch(BASE+'data.json').then(r=>r.json()),fetch('flyers.json?v='+Date.now(),{cache:'no-store'}).then(r=>r.json())]).then(([d,fl])=>{
-  P=d.prods;P.forEach(p=>{p.menu=p.pg>=26?'nofood':'food';p.h=norm([p.n,p.s,p.k,p.cat,p.c.join(' ')].join(' '));});
+  P=d.prods;P.forEach(p=>{p.menu=p.menu||(p.pg>=26?'nofood':'food');p.h=norm([p.n,p.s,p.k,p.cat,p.c.join(' ')].join(' '));});
   if(LINK){const c=LINK.catalog||'all';if(c==='none')P=[];else if(c==='food'||c==='nofood')P=P.filter(p=>p.menu===c);else if(c==='custom'){const cs=new Set(LINK.cats||[]);P=P.filter(p=>cs.has(p.cat));}}
   F=fl.sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);F.forEach(f=>f.nw=f.w.map(w=>norm(w[0])));
   // Pagine del catalogo (PDF letto dall'app): vanno nel menu Catalogo, non tra le offerte
@@ -254,7 +254,7 @@ function buildChips(){
   el.style.display='flex';
   const cats=[...new Set(P.filter(p=>!grp||p.menu===grp).map(p=>p.cat))];
   const mk=(v,l,on,a)=>`<button class="chip ${on?'on':''}" ${a}="${esc(v)}">${esc(l)}</button>`;
-  el.innerHTML=mk('','Tutto',!grp&&!cat,'data-g')+mk('food','🍝 Food',grp==='food'&&!cat,'data-g')+mk('nofood','🧽 No Food',grp==='nofood'&&!cat,'data-g')+cats.map(c=>mk(c,cap(c),cat===c,'data-c')).join('');
+  el.innerHTML=mk('','Tutto',!grp&&!cat,'data-g')+mk('food','🍝 Food',grp==='food'&&!cat,'data-g')+mk('nofood','🧽 No Food',grp==='nofood'&&!cat,'data-g')+(CPG.length?mk('pdf','📄 Sfoglia pagine',grp==='pdf','data-g'):'')+(grp==='pdf'?'':cats.map(c=>mk(c,cap(c),cat===c,'data-c')).join(''));
   el.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{grp=b.dataset.g;cat='';limit=60;buildChips();render();});
   el.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{cat=b.dataset.c;limit=60;buildChips();render();});
 }
@@ -287,9 +287,9 @@ function prodCard(p){return `<div class="card" data-p="${p.id}"><div class="ph">
 function render(){
   const ts=toks(q),m=$('#main');let html='';
   const cur=F.filter(f=>!f.cat&&!oldFl(f)),past=F.filter(f=>!f.cat&&oldFl(f));
-  const FMo=flMatches(ts,cur),FMp=flMatches(ts,past),FMc=P.length?[]:flMatches(ts,CPG);FM=FMo.concat(FMp,FMc);
+  const FMo=flMatches(ts,cur),FMp=flMatches(ts,past),FMc=flMatches(ts,CPG);FM=FMo.concat(FMp,FMc);
   const pc=P.filter(p=>!ts.length||match(p.h,ts));
-  const catCount=P.length?pc.length:(ts.length?FMc.length:CPG.length);
+  const catCount=ts.length?(P.length?pc.length:0)+FMc.length:(P.length?pc.length:CPG.length);
   buildMenu(ts.length?{off:FMo.length,cat:catCount,old:FMp.length}:{off:cur.length,cat:P.length?null:CPG.length,old:past.length});
   if(!ts.length&&menu==='off') html+=`<div class="intro">👋 Scegli i prodotti dai <b>volantini Ferraiuolo</b>${P.length||CPG.length?' o dal <b>catalogo</b>':''}, metti le quantità e invia l'ordine al tuo <b>Agente di Vendita</b> su WhatsApp o per email. <br>Apri un volantino e <b>tocca il prodotto</b> che ti interessa.</div>`;
   let empty=false;
@@ -303,7 +303,7 @@ function render(){
     if(!ts.length){ if(list.length) html+=`<div class="grid">${list.map(flThumb).join('')}</div>`; else empty=true; }
     else if(mm.length){ html+=`<div class="note">Tocca per aprire il volantino, poi tocca il prodotto.</div><div class="grid">${mm.slice(0,limit).map(x=>hitCard(x,FM.indexOf(x))).join('')}</div>`; if(mm.length>limit) html+=`<button class="more" data-more>Mostra altri</button>`; }
     else empty=true;
-  } else if(!P.length){
+  } else if(!P.length||grp==='pdf'){
     // Catalogo dal PDF: pagine sfogliabili e ricerca dentro le pagine
     html+=`<div class="sec"><h2>📦 Catalogo</h2><small>${ts.length?FMc.length+' risultati':CPG.length+' pagine'}</small></div>`;
     if(!ts.length){ if(CPG.length) html+=`<div class="note">Apri una pagina e <b>tocca il prodotto</b> che ti interessa. I prezzi te li conferma l'Agente di Vendita.</div><div class="grid">${CPG.slice(0,limit).map(flThumb).join('')}</div>`; else empty=true; if(CPG.length>limit) html+=`<button class="more" data-more>Mostra altre pagine</button>`; }
@@ -314,7 +314,12 @@ function render(){
     if(list.length){
       html+=`<div class="sec"><h2>${cat?esc(cap(cat)):grp==='food'?'Catalogo Food':grp==='nofood'?'Catalogo No Food':'Catalogo prodotti'}</h2><small>${list.length}</small></div><div class="note">Catalogo Ferraiuolo · i prezzi te li conferma l'Agente di Vendita.</div><div class="grid">${list.slice(0,limit).map(prodCard).join('')}</div>`;
       if(list.length>limit) html+=`<button class="more" data-more>Mostra altri ${Math.min(60,list.length-limit)}</button>`;
-    } else empty=true;
+    }
+    // Ricerca anche nelle pagine del catalogo PDF
+    if(ts.length&&FMc.length){
+      html+=`<div class="sec"><h2>📄 Nelle pagine del catalogo</h2><small>${FMc.length}</small></div><div class="grid">${FMc.slice(0,24).map(x=>hitCard(x,FM.indexOf(x))).join('')}</div>`;
+    }
+    if(!list.length&&!(ts.length&&FMc.length)) empty=true;
   }
   if(empty){
     const cnt={off:FMo.length,cat:catCount,old:FMp.length};
